@@ -1,5 +1,5 @@
 #include <Servo.h>
-// #include <Keypad.h>
+#include <Keypad.h>
 #include <LiquidCrystal.h>
 
 // Servo motor
@@ -19,17 +19,17 @@ const int PIEZO_BUZZER_PIN = A0;
 const int keypadRows = 4;
 const int keypadCols = 4;
 
-// char keys[keypadRows][keypadCols] = {
-//     {'1', '2', '3'},
-//     {'4', '5', '6'},
-//     {'7', '8', '9'},
-//     {'*', '0', '#'}
-// };
+char keys[keypadRows][keypadCols] = {
+    {'1', '2', '3', 'A'},
+    {'4', '5', '6', 'B'},
+    {'7', '8', '9', 'C'},
+    {'*', '0', '#', 'D'}
+};
 
-// byte rowPins[keypadRows] = {10, 9, 8, 7}; // Connect to the row pinouts of the keypad
-// byte colPins[keypadCols] = {11, 12, 13}; // Connect to the column pinouts of the keypad
+byte rowPins[keypadRows] = {52, 50, 48, 46}; // Connect to the row pinouts of the keypad
+byte colPins[keypadCols] = {53, 51, 49, 47}; // Connect to the column pinouts of the keypad
 
-// Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, keypadRows, keypadCols); //AI
+Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, keypadRows, keypadCols); // ChatGPT
 
 // Variable to keep track of the last time the distance was updated
 unsigned long lastUpdateTime = 0;
@@ -39,12 +39,6 @@ Servo lockMotor;
 
 // Initialize the LCD with the correct pin numbers    
 LiquidCrystal lcd(22, 23, 24, 25, 26, 27); 
-
-// functions 
-// initUltrasonicSensor(int trigPin, int echoPin);
-// timeToUpdate(unsigned long &lastUpdateTime, unsigned long intervalMs);
-// measureDistance(int trigPin, int echoPin);
-
 
 void setup() {
     Serial.begin(9600);
@@ -71,12 +65,7 @@ void setup() {
 
 void loop() {
     // Checking the keypad for any key presses
-    // char key = keypad.getKey();
-
-    // if (timeToUpdate(lastUpdateTime, 20UL) && key){
-    //     Serial.print("Key Pressed: ");
-    //     Serial.println(key);
-    // }
+    char key = keypad.getKey();
    
     if (timeToUpdate(lastUpdateTime, 1000)) {
         float distance = measureDistance(TRIG_PIN, ECHO_PIN);
@@ -95,22 +84,34 @@ void loop() {
         lcd.setCursor(0, 1);
         lcd.print("Motion Detected!");
 
-        digitalWrite(PIEZO_BUZZER_PIN, HIGH); // Turn on the piezo buzzer
+        digitalWrite(PIEZO_BUZZER_PIN, LOW); // Turn on the piezo buzzer
         lockMotor.write(90); // Lock the mechanism
 
-        Serial.println("Motion detected! Locking the mechanism.");
+        Serial.print("Motion detected! Locking the mechanism.");
     } 
     else {
         lcd.setCursor(0, 1);
         lcd.print("No Motion       ");
 
         lockMotor.write(0); // Unlock the mechanism
-        Serial.println("No motion detected. Unlocking the mechanism.");
+
+        Serial.print("No motion detected. Unlocking the mechanism. ");
     }
 
-    digitalWrite(PIEZO_BUZZER_PIN, LOW); // Turn off the piezo buzzer
+    // Printing keypad
+    Serial.print("Key Pressed: ");
+    if (key){
+        Serial.print(key);
+    }
+    else{
+        Serial.print("N/A");
+    }
+
+    digitalWrite(PIEZO_BUZZER_PIN, HIGH); // Turn off the piezo buzzer
+    Serial.println();
 }
 
+// Function to check if it's time to update the distance measurement
 bool timeToUpdate(unsigned long &lastUpdateTime, unsigned long intervalMs) {
     unsigned long currentTime = millis();
     if (currentTime - lastUpdateTime >= intervalMs) {
@@ -120,12 +121,14 @@ bool timeToUpdate(unsigned long &lastUpdateTime, unsigned long intervalMs) {
     return false;
 }
 
+// Function to initialize the ultrasonic sensor
 void initUltrasonicSensor(int trigPin, int echoPin) {
     pinMode(trigPin, OUTPUT);
     pinMode(echoPin, INPUT);
     digitalWrite(trigPin, LOW);
 }
 
+// Function to measure distance using the ultrasonic sensor
 float measureDistance(int trigPin, int echoPin) {
     const unsigned long ECHO_TIMEOUT_US = 30000;
 
