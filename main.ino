@@ -32,6 +32,16 @@ byte colPins[keypadCols] = {53, 51, 49, 47}; // Connect to the column pinouts of
 
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, keypadRows, keypadCols); // ChatGPT
 
+// The correct password for the box
+const String correctPassword = "1234"; // Change this to your desired password
+String enteredPIN = "";
+
+unsigned long lastKeyTime = 0;
+const unsigned long INPUT_TIMEOUT = 10000; // 10 seconds
+
+bool collectingPIN = false;
+
+
 // Variable to keep track of the last time the distance was updated
 unsigned long lastUpdateTime = 0;
 
@@ -113,16 +123,55 @@ void loop() {
     // Printing keypad
     Serial.print("Key Pressed: ");
     if (key){
+        if (!collectingPIN) {
+            collectingPIN = true;
+            enteredPIN = "";
+        }
+
+        lastKeyTime = millis();
         Serial.print(key);
+
+        // * clears the current PIN
+        if (key == '*') {
+            enteredPIN = "";
+            Serial.println();
+            Serial.print("PIN cleared");
+        }
+        else if (key == '#') {
+            lcd.clear();
+            lcd.setCursor(0, 0);
+            lcd.print("Entered PIN:");
+            lcd.setCursor(0, 1);
+            lcd.print(enteredPIN);
+
+            // Process PIN authentication here
+            enteredPIN = "";
+            collectingPIN = false;
+        }
+        else if (key >= '0' && key <= '9') {
+            enteredPIN += key;
+        }
     }
     else{
         Serial.print("N/A");
     }
 
+    // Check for timeout CHATGPT
+    if (collectingPIN && millis() - lastKeyTime >= INPUT_TIMEOUT) {
+        enteredPIN = "";
+        collectingPIN = false;
+
+        lcd.clear();
+        lcd.setCursor(0, 0);
+        lcd.print("Input timeout!");
+        lcd.setCursor(0, 1);
+        lcd.print("PIN cleared.");
+        Serial.println("Input timeout! PIN cleared.");
+    }
+
+
     digitalWrite(PIEZO_BUZZER_PIN, HIGH); // Turn off the piezo buzzer
     Serial.println();
-
-    openBox();
 }
 
 void openBox(){
@@ -133,6 +182,16 @@ void openBox(){
 void closeBox(){
     lockMotorLeft.write(40); //40 for closing 90 for opening
     lockMotorRight.write(130); // 130 for closing for 90 opening
+}
+
+bool checkPass(String inputPass, String correctPass) {
+    if (inputPass == correctPass) {
+        Serial.println("Correct password entered.");
+        return true;
+    } else {
+        Serial.println("Incorrect password entered.");
+        return false;
+    }
 }
 
 // Function to check if it's time to update the distance measurement
