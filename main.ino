@@ -3,7 +3,8 @@
 #include <LiquidCrystal.h>
 
 // Servo motor
-const int LOCK_MOTOR_PIN = 3;
+const int LOCK_MOTOR_LEFT = 3;
+const int LOCK_MOTOR_RIGHT = 2;
 
 // Ultrasonic
 const int TRIG_PIN = 12;
@@ -35,7 +36,8 @@ Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, keypadRows, keypadCol
 unsigned long lastUpdateTime = 0;
 
 // THe servo oobject for the locking mechnism
-Servo lockMotor;
+Servo lockMotorLeft;
+Servo lockMotorRight;
 
 // Initialize the LCD with the correct pin numbers    
 LiquidCrystal lcd(22, 23, 24, 25, 26, 27); 
@@ -51,7 +53,8 @@ void setup() {
     lcd.print("Arduino Uno");
 
     // Attach the servo to the specified pin
-    lockMotor.attach(LOCK_MOTOR_PIN);
+    lockMotorLeft.attach(LOCK_MOTOR_LEFT);
+    lockMotorRight.attach(LOCK_MOTOR_RIGHT);
 
     // Set the piezo buzzer pin as an output
     pinMode(PIEZO_BUZZER_PIN, OUTPUT);
@@ -67,17 +70,24 @@ void loop() {
     // Checking the keypad for any key presses
     char key = keypad.getKey();
    
-    if (timeToUpdate(lastUpdateTime, 1000)) {
+    Serial.print("Distance: ");
+    if (timeToUpdate(lastUpdateTime, 20UL)) {
         float distance = measureDistance(TRIG_PIN, ECHO_PIN);
         lcd.clear();
         lcd.setCursor(0, 0);
         lcd.print("Distance: ");
         if (distance < 0) {
             lcd.print("Out of range");
+            Serial.print("99! ");
         } else {
             lcd.print(distance);
             lcd.print(" cm");
+            Serial.print(distance);
+            Serial.print("cm. ");
         }
+    }
+    else{
+        Serial.print("N/A. ");
     }
 
     if (digitalRead(PIR_SENSOR_PIN) == HIGH) {
@@ -85,7 +95,8 @@ void loop() {
         lcd.print("Motion Detected!");
 
         digitalWrite(PIEZO_BUZZER_PIN, LOW); // Turn on the piezo buzzer
-        lockMotor.write(90); // Lock the mechanism
+        // lockMotorLeft.write(90); // Lock the mechanism
+        // lockMotorRight.write(90);
 
         Serial.print("Motion detected! Locking the mechanism.");
     } 
@@ -93,7 +104,8 @@ void loop() {
         lcd.setCursor(0, 1);
         lcd.print("No Motion       ");
 
-        lockMotor.write(0); // Unlock the mechanism
+        // lockMotorLeft.write(0); // Unlock the mechanism
+        // lockMotorRight.write(0);
 
         Serial.print("No motion detected. Unlocking the mechanism. ");
     }
@@ -109,6 +121,18 @@ void loop() {
 
     digitalWrite(PIEZO_BUZZER_PIN, HIGH); // Turn off the piezo buzzer
     Serial.println();
+
+    openBox();
+}
+
+void openBox(){
+    lockMotorLeft.write(90); //40 for closing 90 for opening
+    lockMotorRight.write(90); // 130 for closing for 90 opening
+}
+
+void closeBox(){
+    lockMotorLeft.write(40); //40 for closing 90 for opening
+    lockMotorRight.write(130); // 130 for closing for 90 opening
 }
 
 // Function to check if it's time to update the distance measurement
