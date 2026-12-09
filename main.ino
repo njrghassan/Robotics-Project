@@ -2,233 +2,309 @@
 #include <Keypad.h>
 #include <LiquidCrystal.h>
 
-// Servo motor
+// Servos
 const int LOCK_MOTOR_LEFT = 3;
 const int LOCK_MOTOR_RIGHT = 2;
 
-// Ultrasonic
+// Ultrasonic sensor
 const int TRIG_PIN = 12;
 const int ECHO_PIN = 13;
 
 // PIR sensor
 const int PIR_SENSOR_PIN = 7;
 
-// Buzzzzzzzzzzzzzzzz
+// Piezo buzzer
 const int PIEZO_BUZZER_PIN = A0;
 
-// keypad configuration
+// KeyPad configuration - CHATGPT
 const int keypadRows = 4;
 const int keypadCols = 4;
 
 char keys[keypadRows][keypadCols] = {
-    {'1', '2', '3', 'A'},
-    {'4', '5', '6', 'B'},
-    {'7', '8', '9', 'C'},
-    {'*', '0', '#', 'D'}
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'}
 };
 
-byte rowPins[keypadRows] = {52, 50, 48, 46}; // Connect to the row pinouts of the keypad
-byte colPins[keypadCols] = {53, 51, 49, 47}; // Connect to the column pinouts of the keypad
+byte rowPins[keypadRows] = {52, 50, 48, 46};
+byte colPins[keypadCols] = {53, 51, 49, 47};
 
-Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, keypadRows, keypadCols); // ChatGPT
+Keypad keypad = Keypad(
+    makeKeymap(keys),
+    rowPins,
+    colPins,
+    keypadRows,
+    keypadCols
+);
 
-// The correct password for the box
-const String correctPassword = "1234"; // Change this to your desired password
+// Password configuration
+const String correctPassword = "1234";
 String enteredPIN = "";
 
+const int MAX_PIN_LENGTH = 4;
 unsigned long lastKeyTime = 0;
-const unsigned long INPUT_TIMEOUT = 10000; // 10 seconds
+const unsigned long INPUT_TIMEOUT = 10000;
 
 bool collectingPIN = false;
 
-
-// Variable to keep track of the last time the distance was updated
+// Timingchain 
 unsigned long lastUpdateTime = 0;
+const unsigned long UPDATE_INTERVAL = 500;
 
-// THe servo oobject for the locking mechnism
+unsigned long messageUntil = 0;
+bool messageActive = false;
+
+// LCD display object
 Servo lockMotorLeft;
 Servo lockMotorRight;
 
-// Initialize the LCD with the correct pin numbers    
-LiquidCrystal lcd(22, 23, 24, 25, 26, 27); 
+LiquidCrystal lcd(22, 23, 24, 25, 26, 27);
 
+// Box state
+bool boxUnlocked = false;
+
+// Setup function
 void setup() {
     Serial.begin(9600);
+    lcd.begin(16, 2);
 
-    // LCD to say hello
-    lcd.begin(16, 2); 
-    lcd.setCursor(0, 0);
-    lcd.print("Hello, World!");
-    lcd.setCursor(0, 1);
-    lcd.print("Arduino Uno");
-
-    // Attach the servo to the specified pin
+    // Initialize servos
     lockMotorLeft.attach(LOCK_MOTOR_LEFT);
     lockMotorRight.attach(LOCK_MOTOR_RIGHT);
 
-    // Set the piezo buzzer pin as an output
+    // Start in the locked position
+    closeBox();
+
+    // Initialize sensors
+    pinMode(PIR_SENSOR_PIN, INPUT);
+
     pinMode(PIEZO_BUZZER_PIN, OUTPUT);
 
-    // Initialize the ultrasonic sensor
-    initUltrasonicSensor(TRIG_PIN, ECHO_PIN);
+    // ultrasonic sensor pins
+    pinMode(TRIG_PIN, OUTPUT);
+    pinMode(ECHO_PIN, INPUT);
 
-    // Initialize the PIR sensor
-    pinMode(PIR_SENSOR_PIN, INPUT);
+    digitalWrite(TRIG_PIN, LOW);
+
+    lcd.setCursor(0, 0);
+    lcd.print("Sentinel System");
+
+    lcd.setCursor(0, 1);
+    lcd.print("Box Locked");
+
+    delay(1500);
+
+    lcd.clear();
 }
 
+// Loop function
 void loop() {
-    // Checking the keypad for any key presses
+    // 1. Check keypad
     char key = keypad.getKey();
-   
-    Serial.print("Distance: ");
-    if (timeToUpdate(lastUpdateTime, 20UL)) {
-        float distance = measureDistance(TRIG_PIN, ECHO_PIN);
-        lcd.clear();
-        lcd.setCursor(0, 0);
-        lcd.print("Distance: ");
-        if (distance < 0) {
-            lcd.print("Out of range");
-            Serial.print("99! ");
-        } else {
-            lcd.print(distance);
-            lcd.print(" cm");
-            Serial.print(distance);
-            Serial.print("cm. ");
-        }
-    }
-    else{
-        Serial.print("N/A. ");
+
+    if (key) {
+        handleKeypad(key);
     }
 
-    if (digitalRead(PIR_SENSOR_PIN) == HIGH) {
-        lcd.setCursor(0, 1);
-        lcd.print("Motion Detected!");
-
-        digitalWrite(PIEZO_BUZZER_PIN, LOW); // Turn on the piezo buzzer
-        // lockMotorLeft.write(90); // Lock the mechanism
-        // lockMotorRight.write(90);
-
-        Serial.print("Motion detected! Locking the mechanism.");
-    } 
-    else {
-        lcd.setCursor(0, 1);
-        lcd.print("No Motion       ");
-
-        // lockMotorLeft.write(0); // Unlock the mechanism
-        // lockMotorRight.write(0);
-
-        Serial.print("No motion detected. Unlocking the mechanism. ");
-    }
-
-    // Printing keypad
-    Serial.print("Key Pressed: ");
-    if (key){
-        if (!collectingPIN) {
-            collectingPIN = true;
-            enteredPIN = "";
-        }
-
-        lastKeyTime = millis();
-        Serial.print(key);
-
-        // * clears the current PIN
-        if (key == '*') {
-            enteredPIN = "";
-            Serial.println();
-            Serial.print("PIN cleared");
-        }
-        else if (key == '#') {
-            lcd.clear();
-            lcd.setCursor(0, 0);
-            lcd.print("Entered PIN:");
-            lcd.setCursor(0, 1);
-            lcd.print(enteredPIN);
-
-            // Process PIN authentication here
-            enteredPIN = "";
-            collectingPIN = false;
-        }
-        else if (key >= '0' && key <= '9') {
-            enteredPIN += key;
-        }
-    }
-    else{
-        Serial.print("N/A");
-    }
-
-    // Check for timeout CHATGPT
+    // 2. Check PIN timeout
     if (collectingPIN && millis() - lastKeyTime >= INPUT_TIMEOUT) {
+        enteredPIN = "";
+        collectingPIN = false;
+
+        showMessage("Input timeout!", "PIN cleared", 2000);
+        Serial.println("PIN entry timed out.");
+
+        tone(PIEZO_BUZZER_PIN, 1000, 150);
+    }
+
+    // 3. Update LCD and sensors periodically
+    if (millis() - lastUpdateTime >= UPDATE_INTERVAL) {
+
+        lastUpdateTime = millis();
+
+        updateDisplay();
+    }
+
+    // 4. Check whether temporary LCD message expired
+    if (messageActive && millis() >= messageUntil) {
+        messageActive = false;
+        updateDisplay();
+    }
+}
+
+// Keypad handling function
+void handleKeypad(char key) {
+
+    Serial.print("Key pressed: ");
+    Serial.println(key);
+
+    messageActive = false;
+
+    // Clear current PIN
+    if (key == '*') {
+
         enteredPIN = "";
         collectingPIN = false;
 
         lcd.clear();
         lcd.setCursor(0, 0);
-        lcd.print("Input timeout!");
-        lcd.setCursor(0, 1);
-        lcd.print("PIN cleared.");
-        Serial.println("Input timeout! PIN cleared.");
+        lcd.print("PIN cleared");
+        return;
     }
 
+    // Submit PIN
+    if (key == '#') {
 
-    digitalWrite(PIEZO_BUZZER_PIN, HIGH); // Turn off the piezo buzzer
-    Serial.println();
+    if (enteredPIN.length() == MAX_PIN_LENGTH) {
+        if (checkPass(enteredPIN, correctPassword)) {
+            openBox();
+            boxUnlocked = true;
+
+            showMessage("Access granted", "Box unlocked", 2000);
+        } 
+        else {
+            showMessage("Access denied", "Wrong PIN", 2000);
+
+            closeBox();
+            boxUnlocked = false;
+        }
+    } 
+    else {
+      showMessage("Invalid PIN", "Enter 4 digits", 2000);
+    }
+
+    enteredPIN = "";
+    collectingPIN = false;
+
+    return;
+  }
+
+  // Accept numeric digits only
+  if (key >= '0' && key <= '9') {
+    if (!collectingPIN) {
+
+        collectingPIN = true;
+        enteredPIN = "";
+    }
+
+    // Enforce four-digit PIN limit
+    if (enteredPIN.length() < MAX_PIN_LENGTH) {
+        enteredPIN += key;
+        lastKeyTime = millis();
+        displayPIN();
+    }
+  }
 }
 
-void openBox(){
-    lockMotorLeft.write(90); //40 for closing 90 for opening
-    lockMotorRight.write(90); // 130 for closing for 90 opening
+// LCD display function for PIN entry
+void displayPIN() {
+    lcd.clear();    
+    lcd.setCursor(0, 0);
+
+    lcd.print("Enter PIN:");    
+    lcd.setCursor(0, 1);
+    for (int i = 0; i < enteredPIN.length(); i++) {
+      lcd.print('*');
+    }
 }
 
-void closeBox(){
-    lockMotorLeft.write(40); //40 for closing 90 for opening
-    lockMotorRight.write(130); // 130 for closing for 90 opening
+// LCD message display function
+void showMessage(String line1, String line2, unsigned long duration) {
+    lcd.clear();    
+    lcd.setCursor(0, 0);
+    lcd.print(line1);
+
+    lcd.setCursor(0, 1);
+    lcd.print(line2);
+
+    messageActive = true;
+    messageUntil = millis() + duration;
 }
 
+// Display update function
+void updateDisplay() {
+    // Don't overwrite an active message or PIN entry
+    if (messageActive || collectingPIN) {
+      return;
+    }
+
+    lcd.setCursor(0, 0);
+
+    if (boxUnlocked) {
+      lcd.print("Box: UNLOCKED   ");
+    } else {
+      lcd.print("Box: LOCKED     ");
+    }
+
+    lcd.setCursor(0, 1);
+
+    if (digitalRead(PIR_SENSOR_PIN) == HIGH) {  
+      lcd.print("Motion detected ");    
+    } 
+    else {
+
+        float distance = measureDistance(TRIG_PIN, ECHO_PIN);
+
+    if (distance < 0) {
+        lcd.print("No range        ");
+    } 
+    else {
+        lcd.print("Dist: ");
+        lcd.print(distance, 1);
+        lcd.print(" cm     ");
+    }
+  }
+}
+
+// open and close box functions
+void openBox() {
+    lockMotorLeft.write(90);
+    lockMotorRight.write(90);
+}
+
+// close box function
+void closeBox() {
+    lockMotorLeft.write(40);
+    lockMotorRight.write(130);
+}
+
+// Verify password function
 bool checkPass(String inputPass, String correctPass) {
     if (inputPass == correctPass) {
-        Serial.println("Correct password entered.");
+        Serial.println("Correct password.");
         return true;
-    } else {
-        Serial.println("Incorrect password entered.");
+    } 
+    else {
+        Serial.println("Incorrect password.");
         return false;
+
     }
 }
 
-// Function to check if it's time to update the distance measurement
-bool timeToUpdate(unsigned long &lastUpdateTime, unsigned long intervalMs) {
-    unsigned long currentTime = millis();
-    if (currentTime - lastUpdateTime >= intervalMs) {
-        lastUpdateTime = currentTime;
-        return true;
-    }
-    return false;
-}
-
-// Function to initialize the ultrasonic sensor
-void initUltrasonicSensor(int trigPin, int echoPin) {
-    pinMode(trigPin, OUTPUT);
-    pinMode(echoPin, INPUT);
-    digitalWrite(trigPin, LOW);
-}
-
-// Function to measure distance using the ultrasonic sensor
+// Measure distance function using ultrasonic sensor
 float measureDistance(int trigPin, int echoPin) {
     const unsigned long ECHO_TIMEOUT_US = 30000;
 
     digitalWrite(trigPin, LOW);
     delayMicroseconds(2);
+
     digitalWrite(trigPin, HIGH);
     delayMicroseconds(10);
+
     digitalWrite(trigPin, LOW);
 
     unsigned long pulseUs = pulseIn(echoPin, HIGH, ECHO_TIMEOUT_US);
+
     if (pulseUs == 0) {
-        return -1.0f;
+        return -1.0;
     }
 
-    float distanceCm = pulseUs * 0.0343f / 2.0f;
-    if (distanceCm < 2.0f || distanceCm > 400.0f) {
-        return -1.0f;
+    float distanceCm = pulseUs * 0.0343 / 2.0;
+
+    if (distanceCm < 2.0 || distanceCm > 400.0) {
+        return -1.0;
     }
+
     return distanceCm;
 }
